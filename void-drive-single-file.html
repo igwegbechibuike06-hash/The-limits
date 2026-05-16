@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>VOID//DRIVE — single file browser experience</title>
+<style>
+:root{
+  --bg:#03040a;
+  --text:#f7f7ff;
+  --muted:rgba(247,247,255,.62);
+  --cyan:#7df9ff;
+  --pink:#ff4fd8;
+  --gold:#ffd166;
+  --green:#78ff9e;
+  --red:#ff4d6d;
+  --glass:rgba(255,255,255,.075);
+  --line:rgba(255,255,255,.16);
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.scanlines{
+  position:fixed;inset:0;pointer-events:none;z-index:8;
+  background:linear-gradient(rgba(255,255,255,.035) 50%, rgba(0,0,0,.035) 50%);
+  background-size:100% 4px;
+  mix-blend-mode:overlay;
+  opacity:.35;
+}
+.vignette{
+  position:fixed;inset:0;pointer-events:none;z-index:7;
+  background:radial-gradient(circle at center,transparent 30%,rgba(0,0,0,.42) 72%,rgba(0,0,0,.9));
+}
+.hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+.topbar{
+  position:absolute;top:18px;left:18px;right:18px;
+  display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+}
+.panel{
+  pointer-events:auto;
+  border:1px solid var(--line);
+  background:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.035));
+  backdrop-filter:blur(18px);
+  border-radius:24px;
+  box-shadow:0 30px 80px rgba(0,0,0,.35);
+}
+.brand{padding:16px 18px;max-width:560px}
+.logo{
+  display:flex;align-items:center;gap:10px;
+  font-weight:1000;letter-spacing:.18em;font-size:12px;color:var(--cyan);
+  text-shadow:0 0 18px rgba(125,249,255,.65);
+}
+.logo:before{
+  content:"";width:11px;height:11px;border-radius:50%;
+  background:var(--cyan);box-shadow:0 0 22px var(--cyan);
+}
+h1{
+  font-size:clamp(38px,7vw,86px);line-height:.86;letter-spacing:-.08em;
+  margin:14px 0 10px;
+}
+.brand p{margin:0;color:var(--muted);line-height:1.55;font-size:15px;max-width:500px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:10px;min-width:330px}
+.stat{padding:12px 13px;border-radius:18px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.09)}
+.stat b{display:block;font-size:24px;letter-spacing:-.06em}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+.crosshair{
+  position:absolute;left:50%;top:50%;width:74px;height:74px;
+  transform:translate(-50%,-50%);
+  border:1px solid rgba(125,249,255,.5);
+  border-radius:50%;
+  box-shadow:0 0 28px rgba(125,249,255,.22), inset 0 0 18px rgba(125,249,255,.08);
+}
+.crosshair:before,.crosshair:after{content:"";position:absolute;background:rgba(125,249,255,.75)}
+.crosshair:before{width:112px;height:1px;left:-20px;top:50%}
+.crosshair:after{height:112px;width:1px;top:-20px;left:50%}
+.controls{
+  position:absolute;left:18px;bottom:18px;right:18px;
+  display:flex;justify-content:space-between;align-items:flex-end;gap:14px;
+}
+.buttons{display:flex;gap:10px;flex-wrap:wrap;padding:10px}
+button{
+  pointer-events:auto;border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.08);color:white;
+  padding:13px 15px;border-radius:999px;font-weight:900;cursor:pointer;
+  backdrop-filter:blur(12px);
+  transition:.18s transform,.18s background,.18s box-shadow;
+}
+button:hover{transform:translateY(-3px);background:rgba(255,255,255,.15);box-shadow:0 0 28px rgba(125,249,255,.18)}
+button.primary{background:linear-gradient(135deg,rgba(125,249,255,.28),rgba(255,79,216,.18))}
+.mission{padding:15px 18px;max-width:420px}
+.mission strong{display:block;font-size:13px;letter-spacing:.16em;color:var(--gold);margin-bottom:8px}
+.mission p{margin:0;color:var(--muted);line-height:1.45}
+.toast{
+  position:absolute;left:50%;top:24%;transform:translate(-50%,-10px) scale(.96);
+  padding:16px 20px;border-radius:999px;
+  border:1px solid rgba(125,249,255,.3);
+  background:rgba(0,0,0,.42);backdrop-filter:blur(16px);
+  opacity:0;transition:.25s;box-shadow:0 0 40px rgba(125,249,255,.22);
+  text-align:center;font-weight:1000;letter-spacing:.04em;
+}
+.toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.intro{
+  position:fixed;inset:0;z-index:30;
+  display:grid;place-items:center;padding:24px;
+  background:
+    radial-gradient(circle at 50% 30%,rgba(125,249,255,.14),transparent 36%),
+    radial-gradient(circle at 70% 70%,rgba(255,79,216,.15),transparent 30%),
+    #02030a;
+}
+.intro-card{
+  max-width:760px;border:1px solid rgba(255,255,255,.18);
+  background:linear-gradient(135deg,rgba(255,255,255,.1),rgba(255,255,255,.035));
+  backdrop-filter:blur(20px);
+  border-radius:34px;padding:32px;box-shadow:0 40px 140px rgba(0,0,0,.55);
+}
+.intro-card h2{font-size:clamp(42px,8vw,86px);line-height:.87;letter-spacing:-.08em;margin:0 0 16px}
+.intro-card p{color:var(--muted);line-height:1.7;font-size:17px}
+kbd{
+  border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.09);
+  padding:4px 7px;border-radius:8px;font-weight:900;color:white;
+}
+.hidden{display:none}
+.mobile-note{display:none}
+@media(max-width:800px){
+  .topbar{display:block}
+  .stats{margin-top:10px;min-width:0;grid-template-columns:repeat(3,1fr)}
+  .brand p{display:none}
+  .controls{display:block}
+  .mission{margin-top:10px;max-width:none}
+  h1{font-size:42px}
+  .mobile-note{display:block}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<div class="intro" id="intro">
+  <div class="intro-card">
+    <div class="logo">VOID//DRIVE</div>
+    <h2>A tiny universe trapped inside one HTML file.</h2>
+    <p>
+      This is a playable cinematic browser experience. No images. No libraries. No backend.
+      It generates its own neon tunnel, enemies, stars, explosions, screen shake, sound engine,
+      missions and flight physics in plain HTML, CSS and JavaScript.
+    </p>
+    <p>
+      Controls: <kbd>W</kbd>/<kbd>S</kbd> speed, <kbd>A</kbd>/<kbd>D</kbd> drift, mouse/touch to steer,
+      click/tap to fire, <kbd>Space</kbd> hyperdrive, <kbd>M</kbd> sound.
+    </p>
+    <button class="primary" onclick="start()">Enter the void</button>
+    <p class="mobile-note">On mobile: drag to steer, tap to fire, use the buttons below.</p>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="topbar">
+    <div class="brand panel">
+      <div class="logo">VOID//DRIVE</div>
+      <h1>Steal fire from the machine.</h1>
+      <p>Survive the neon tunnel, collect shards, destroy rogue drones, and punch through reality. One file. Fully interactive. GitHub Pages ready.</p>
+    </div>
+    <div class="stats panel">
+      <div class="stat"><b id="score">0</b><span>Score</span></div>
+      <div class="stat"><b id="speed">1.0x</b><span>Speed</span></div>
+      <div class="stat"><b id="heat">0%</b><span>Heat</span></div>
+    </div>
+  </div>
+
+  <div class="crosshair"></div>
+  <div class="toast" id="toast">SYSTEM ONLINE</div>
+
+  <div class="controls">
+    <div class="buttons panel">
+      <button class="primary" onclick="hyperdrive()">Hyperdrive</button>
+      <button onclick="toggleSound()">Sound</button>
+      <button onclick="shockwave()">Shockwave</button>
+      <button onclick="resetRun()">Reset</button>
+    </div>
+    <div class="mission panel">
+      <strong id="missionTitle">MISSION</strong>
+      <p id="missionText">Collect 12 cyan shards and destroy 6 rogue drones. The tunnel will get nastier the longer you survive.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W,H,CX,CY,DPR;
+function resize(){
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = canvas.width = innerWidth * DPR;
+  H = canvas.height = innerHeight * DPR;
+  canvas.style.width = innerWidth + "px";
+  canvas.style.height = innerHeight + "px";
+  CX = W/2; CY = H/2;
+}
+addEventListener("resize", resize);
+resize();
+
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if(e.code === "Space"){ e.preventDefault(); hyperdrive(); }
+  if(e.key.toLowerCase()==="m") toggleSound();
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+let pointer = {x:0,y:0,down:false};
+addEventListener("mousemove", e => {
+  pointer.x = (e.clientX / innerWidth - .5) * 2;
+  pointer.y = (e.clientY / innerHeight - .5) * 2;
+});
+addEventListener("mousedown", () => { pointer.down = true; fire(); });
+addEventListener("mouseup", () => pointer.down = false);
+addEventListener("touchmove", e => {
+  const t = e.touches[0];
+  pointer.x = (t.clientX / innerWidth - .5) * 2;
+  pointer.y = (t.clientY / innerHeight - .5) * 2;
+},{passive:true});
+addEventListener("touchstart", e => {
+  pointer.down = true;
+  const t = e.touches[0];
+  pointer.x = (t.clientX / innerWidth - .5) * 2;
+  pointer.y = (t.clientY / innerHeight - .5) * 2;
+  fire();
+},{passive:true});
+addEventListener("touchend", () => pointer.down = false);
+
+let running=false;
+let t=0, shake=0, flash=0;
+let score=0, heat=0, speed=1, hyper=0, kills=0, shards=0;
+let player={x:0,y:0,vx:0,vy:0};
+let stars=[], shardsArr=[], drones=[], bullets=[], particles=[], rings=[];
+let spawnTimer=0, shardTimer=0, fireCooldown=0;
+let soundOn=false, audioCtx, master, bassOsc, leadOsc, noiseNode, musicTimer;
+
+function start(){
+  document.getElementById("intro").classList.add("hidden");
+  running=true;
+  initWorld();
+  toast("SYSTEM ONLINE");
+  loop();
+}
+
+function initWorld(){
+  stars=[]; shardsArr=[]; drones=[]; bullets=[]; particles=[]; rings=[];
+  for(let i=0;i<850;i++){
+    stars.push({
+      x:(Math.random()-.5)*W*2,
+      y:(Math.random()-.5)*H*2,
+      z:Math.random()*1,
+      s:Math.random()*2+0.3,
+      c:Math.random()
+    });
+  }
+}
+
+function resetRun(){
+  score=0; heat=0; speed=1; hyper=0; kills=0; shards=0;
+  player={x:0,y:0,vx:0,vy:0};
+  initWorld();
+  toast("REALITY RESET");
+}
+
+function toast(msg){
+  const el=document.getElementById("toast");
+  el.textContent=msg;
+  el.classList.add("show");
+  clearTimeout(el._to);
+  el._to=setTimeout(()=>el.classList.remove("show"),1400);
+}
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+
+function project(x,y,z){
+  const f = 1 / Math.max(.05,z);
+  return {
+    x: CX + (x + player.x*260) * f,
+    y: CY + (y + player.y*220) * f,
+    f
+  };
+}
+
+function spawnShard(){
+  shardsArr.push({
+    x:rand(-W*.32,W*.32),
+    y:rand(-H*.28,H*.28),
+    z:1.2,
+    r:14*DPR,
+    spin:Math.random()*6
+  });
+}
+
+function spawnDrone(){
+  drones.push({
+    x:rand(-W*.38,W*.38),
+    y:rand(-H*.32,H*.32),
+    z:1.25,
+    r:24*DPR,
+    hp:2,
+    phase:Math.random()*6
+  });
+}
+
+function fire(){
+  if(fireCooldown>0 || !running) return;
+  fireCooldown=10;
+  heat=Math.min(100, heat+7);
+  bullets.push({x:player.x*120,y:player.y*100,z:.1,vz:.075,life:55});
+  addRing(CX + pointer.x*80*DPR, CY + pointer.y*80*DPR, 14*DPR, "#7df9ff");
+  beep(380, .035, "square", .08);
+}
+
+function hyperdrive(){
+  hyper=120;
+  speed=Math.min(4.2,speed+1.2);
+  shake=18*DPR;
+  flash=1;
+  toast("HYPERDRIVE PUNCHED");
+  addRing(CX,CY,80*DPR,"#ff4fd8");
+  beep(95,.25,"sawtooth",.18);
+}
+
+function shockwave(){
+  if(heat<35){ toast("NOT ENOUGH HEAT"); return; }
+  heat-=35;
+  shake=14*DPR;
+  addRing(CX,CY,120*DPR,"#ffd166");
+  drones.forEach(d=>{
+    d.hp-=2;
+    explode(project(d.x,d.y,d.z).x, project(d.x,d.y,d.z).y, "#ffd166", 22);
+  });
+  drones = drones.filter(d=>{
+    if(d.hp<=0){ kills++; score+=250; return false; }
+    return true;
+  });
+  toast("SHOCKWAVE FIRED");
+  beep(150,.18,"triangle",.2);
+}
+
+function addRing(x,y,r,color){
+  rings.push({x,y,r,max:r+220*DPR,a:1,color});
+}
+
+function explode(x,y,color,count=18){
+  for(let i=0;i<count;i++){
+    const a=Math.random()*Math.PI*2, sp=rand(1,8)*DPR;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,size:rand(1,4)*DPR,color});
+  }
+  flash=Math.min(1,flash+.15);
+  shake=Math.max(shake,8*DPR);
+}
+
+function drawTunnel(){
+  ctx.save();
+  ctx.translate(CX + rand(-shake,shake), CY + rand(-shake,shake));
+  const layers=18;
+  for(let i=0;i<layers;i++){
+    const z=i/layers;
+    const radius=(Math.pow(z,1.7)*Math.max(W,H)*.82 + 80*DPR) * (1 + Math.sin(t*.025+i)*.025);
+    const sides=6 + ((i+Math.floor(t*.02))%3);
+    ctx.beginPath();
+    for(let j=0;j<sides;j++){
+      const a=(j/sides)*Math.PI*2 + t*.003*(i%2?1:-1);
+      const wob=Math.sin(t*.018+i+j)*20*DPR;
+      const x=Math.cos(a)*(radius+wob);
+      const y=Math.sin(a)*(radius+wob);
+      j?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle=`rgba(${i%2?125:255},${i%2?249:79},${i%2?255:216},${0.04+z*.18})`;
+    ctx.lineWidth=(1+z*3)*DPR;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawStars(){
+  for(const s of stars){
+    s.z -= .0035*speed + hyper*.00018;
+    if(s.z<=.02){
+      s.z=1;
+      s.x=(Math.random()-.5)*W*2;
+      s.y=(Math.random()-.5)*H*2;
+    }
+    const p=project(s.x,s.y,s.z);
+    const px=p.x, py=p.y;
+    if(px<-100||px>W+100||py<-100||py>H+100) continue;
+    const len=(speed*16 + hyper*.55) * p.f * DPR;
+    ctx.beginPath();
+    ctx.strokeStyle=s.c>.72?`rgba(255,79,216,.72)`:`rgba(125,249,255,.62)`;
+    ctx.lineWidth=Math.max(.5,s.s*p.f)*DPR;
+    ctx.moveTo(px,py);
+    ctx.lineTo(px - (s.x*.002)*len, py - (s.y*.002)*len);
+    ctx.stroke();
+  }
+}
+
+function drawShard(o){
+  const p=project(o.x,o.y,o.z);
+  const r=o.r*p.f;
+  ctx.save();
+  ctx.translate(p.x,p.y);
+  ctx.rotate(o.spin+t*.04);
+  ctx.shadowColor="#7df9ff";
+  ctx.shadowBlur=28*DPR;
+  ctx.strokeStyle="rgba(125,249,255,.95)";
+  ctx.fillStyle="rgba(125,249,255,.18)";
+  ctx.lineWidth=2*DPR;
+  ctx.beginPath();
+  ctx.moveTo(0,-r);
+  ctx.lineTo(r*.65,0);
+  ctx.lineTo(0,r);
+  ctx.lineTo(-r*.65,0);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+function drawDrone(d){
+  const p=project(d.x,d.y,d.z);
+  const r=d.r*p.f;
+  ctx.save();
+  ctx.translate(p.x,p.y);
+  ctx.rotate(t*.02+d.phase);
+  ctx.shadowColor="#ff4fd8";
+  ctx.shadowBlur=24*DPR;
+  ctx.strokeStyle="rgba(255,79,216,.95)";
+  ctx.fillStyle="rgba(255,79,216,.1)";
+  ctx.lineWidth=2*DPR;
+  ctx.beginPath();
+  for(let i=0;i<3;i++){
+    const a=i*Math.PI*2/3;
+    const x=Math.cos(a)*r, y=Math.sin(a)*r;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0,0,r*.3,0,Math.PI*2);
+  ctx.strokeStyle="rgba(255,255,255,.65)";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBullet(b){
+  const p=project(b.x,b.y,b.z);
+  ctx.beginPath();
+  ctx.shadowColor="#ffd166";
+  ctx.shadowBlur=16*DPR;
+  ctx.fillStyle="#ffd166";
+  ctx.arc(p.x,p.y,5*DPR*p.f,0,Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur=0;
+}
+
+function updateObjects(){
+  spawnTimer-=speed; shardTimer-=speed; fireCooldown--; heat=Math.max(0,heat-.08);
+  if(keys.w) speed=Math.min(4.5,speed+.025);
+  if(keys.s) speed=Math.max(.55,speed-.025);
+  if(keys.a) player.vx-=.004;
+  if(keys.d) player.vx+=.004;
+
+  player.vx += (pointer.x*.18 - player.x) * .012;
+  player.vy += (pointer.y*.16 - player.y) * .012;
+  player.x += player.vx; player.y += player.vy;
+  player.vx*=.88; player.vy*=.88;
+  player.x=Math.max(-.8,Math.min(.8,player.x));
+  player.y=Math.max(-.65,Math.min(.65,player.y));
+
+  if(spawnTimer<=0){ spawnDrone(); spawnTimer=rand(65,120)/Math.sqrt(speed); }
+  if(shardTimer<=0){ spawnShard(); shardTimer=rand(35,70)/Math.sqrt(speed); }
+
+  shardsArr.forEach(o=>{ o.z-=.012*speed + hyper*.00055; o.spin+=.035; });
+  drones.forEach(d=>{
+    d.z-=.009*speed + hyper*.00045;
+    d.x+=Math.sin(t*.025+d.phase)*1.1*DPR;
+    d.y+=Math.cos(t*.019+d.phase)*.8*DPR;
+  });
+  bullets.forEach(b=>{ b.z+=b.vz; b.life--; });
+
+  shardsArr=shardsArr.filter(o=>{
+    const p=project(o.x,o.y,o.z);
+    const dx=p.x-CX, dy=p.y-CY;
+    if(o.z<.08 && Math.hypot(dx,dy)<95*DPR){
+      shards++; score+=120; speed=Math.min(4.6,speed+.06);
+      explode(p.x,p.y,"#7df9ff",18);
+      beep(660,.05,"sine",.09);
+      return false;
+    }
+    return o.z>.035;
+  });
+
+  for(const b of bullets){
+    for(const d of drones){
+      const bp=project(b.x,b.y,b.z), dp=project(d.x,d.y,d.z);
+      if(Math.hypot(bp.x-dp.x,bp.y-dp.y)<d.r*project(d.x,d.y,d.z).f+16*DPR && Math.abs(b.z-d.z)<.28){
+        d.hp--; b.life=0;
+        explode(dp.x,dp.y,"#ff4fd8",14);
+        if(d.hp<=0){ kills++; score+=250; beep(190,.08,"sawtooth",.14); }
+      }
+    }
+  }
+
+  drones=drones.filter(d=>{
+    if(d.hp<=0) return false;
+    if(d.z<.05){
+      heat=Math.min(100,heat+22);
+      shake=18*DPR; flash=.75;
+      toast("HULL IMPACT");
+      return false;
+    }
+    return true;
+  });
+  bullets=bullets.filter(b=>b.life>0 && b.z<1.4);
+
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vx*=.97;p.vy*=.97;p.life-=.018;});
+  particles=particles.filter(p=>p.life>0);
+
+  rings.forEach(r=>{r.r+=9*DPR;r.a-=.018;});
+  rings=rings.filter(r=>r.a>0 && r.r<r.max);
+
+  if(hyper>0){ hyper--; if(hyper===0) toast("HYPERDRIVE COOLED"); }
+  if(speed>1 && !keys.w) speed-=.0025;
+  if(heat>=100){
+    toast("SYSTEM OVERHEATED");
+    heat=60; speed=Math.max(.8,speed-1.2); shake=26*DPR; flash=1;
+  }
+
+  if(shards>=12 && kills>=6){
+    document.getElementById("missionTitle").textContent="MISSION COMPLETE";
+    document.getElementById("missionText").textContent="You broke the tunnel. Keep going and the simulation becomes more unstable.";
+  }
+}
+
+function drawObjects(){
+  shardsArr.forEach(drawShard);
+  drones.forEach(drawDrone);
+  bullets.forEach(drawBullet);
+
+  for(const p of particles){
+    ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.color;
+    ctx.shadowColor=p.color;
+    ctx.shadowBlur=14*DPR;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha=1; ctx.shadowBlur=0;
+
+  for(const r of rings){
+    ctx.globalAlpha=r.a;
+    ctx.strokeStyle=r.color;
+    ctx.lineWidth=2*DPR;
+    ctx.beginPath();
+    ctx.arc(r.x,r.y,r.r,0,Math.PI*2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+}
+
+function drawCockpit(){
+  ctx.save();
+  ctx.translate(CX,CY);
+  ctx.strokeStyle="rgba(255,255,255,.16)";
+  ctx.lineWidth=2*DPR;
+  ctx.beginPath();
+  ctx.moveTo(-W*.48,H*.36);
+  ctx.lineTo(-W*.16,H*.2);
+  ctx.lineTo(W*.16,H*.2);
+  ctx.lineTo(W*.48,H*.36);
+  ctx.stroke();
+
+  ctx.strokeStyle="rgba(125,249,255,.28)";
+  for(let i=0;i<5;i++){
+    ctx.beginPath();
+    ctx.arc(0,0,(90+i*34)*DPR,0,Math.PI*2);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle="rgba(255,255,255,.78)";
+  ctx.font=`${12*DPR}px ui-monospace,monospace`;
+  ctx.fillText("X:"+player.x.toFixed(2), -W*.45, H*.42);
+  ctx.fillText("Y:"+player.y.toFixed(2), -W*.45, H*.45);
+  ctx.fillText("SHARDS:"+shards, W*.34, H*.42);
+  ctx.fillText("KILLS:"+kills, W*.34, H*.45);
+  ctx.restore();
+}
+
+function render(){
+  const bgAlpha = hyper>0 ? .18 : .28;
+  ctx.fillStyle=`rgba(2,3,10,${bgAlpha})`;
+  ctx.fillRect(0,0,W,H);
+
+  ctx.save();
+  if(shake>0){ ctx.translate(rand(-shake,shake),rand(-shake,shake)); shake*=.88; if(shake<.3) shake=0; }
+
+  const g=ctx.createRadialGradient(CX,CY,0,CX,CY,Math.max(W,H)*.6);
+  g.addColorStop(0,"rgba(125,249,255,.08)");
+  g.addColorStop(.45,"rgba(255,79,216,.045)");
+  g.addColorStop(1,"rgba(0,0,0,0)");
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+
+  drawTunnel();
+  drawStars();
+  drawObjects();
+  drawCockpit();
+  ctx.restore();
+
+  if(flash>0){
+    ctx.fillStyle=`rgba(255,255,255,${flash*.22})`;
+    ctx.fillRect(0,0,W,H);
+    flash*=.86;
+  }
+}
+
+function updateHUD(){
+  score += Math.floor(speed);
+  document.getElementById("score").textContent=score.toLocaleString();
+  document.getElementById("speed").textContent=speed.toFixed(1)+"x";
+  document.getElementById("heat").textContent=Math.round(heat)+"%";
+}
+
+function loop(){
+  if(!running) return;
+  t++;
+  updateObjects();
+  render();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+function setupAudio(){
+  if(audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  master = audioCtx.createGain();
+  master.gain.value = .16;
+  master.connect(audioCtx.destination);
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type="lowpass";
+  filter.frequency.value=900;
+  filter.connect(master);
+
+  bassOsc=audioCtx.createOscillator();
+  bassOsc.type="sawtooth";
+  bassOsc.frequency.value=55;
+  const bassGain=audioCtx.createGain();
+  bassGain.gain.value=.045;
+  bassOsc.connect(bassGain); bassGain.connect(filter); bassOsc.start();
+
+  leadOsc=audioCtx.createOscillator();
+  leadOsc.type="triangle";
+  leadOsc.frequency.value=220;
+  const leadGain=audioCtx.createGain();
+  leadGain.gain.value=.02;
+  leadOsc.connect(leadGain); leadGain.connect(master); leadOsc.start();
+
+  let step=0;
+  musicTimer=setInterval(()=>{
+    if(!soundOn || !audioCtx) return;
+    const notes=[55,55,82.41,73.42,55,98,82.41,110];
+    const lead=[220,277.18,246.94,329.63,220,392,329.63,277.18];
+    bassOsc.frequency.setTargetAtTime(notes[step%notes.length]*(1+speed*.035),audioCtx.currentTime,.02);
+    leadOsc.frequency.setTargetAtTime(lead[step%lead.length]*(hyper>0?2:1),audioCtx.currentTime,.02);
+    step++;
+  },180);
+}
+
+function toggleSound(){
+  soundOn=!soundOn;
+  if(soundOn){ setupAudio(); if(audioCtx.state==="suspended") audioCtx.resume(); toast("SOUND ENGINE ON"); }
+  else toast("SOUND ENGINE MUTED");
+}
+
+function beep(freq,dur,type="sine",vol=.08){
+  if(!soundOn || !audioCtx) return;
+  const o=audioCtx.createOscillator();
+  const g=audioCtx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.value=vol;
+  o.connect(g); g.connect(master);
+  o.start();
+  g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+dur);
+  o.stop(audioCtx.currentTime+dur+.02);
+}
+</script>
+</body>
+</html>
